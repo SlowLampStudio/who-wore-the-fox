@@ -122,8 +122,10 @@ function playerMark(i, cls) {
 // ---- codec.js
 // Phone-card fragment codec (plan step 12b). The card texts travel in the URL fragment (never sent to a
 // server): JSON -> UTF-8 -> deflate-raw (when the browser has CompressionStream) -> XOR with a fixed
-// keystream (so a glance at the link spoils nothing) -> base64url. The first character says which:
-// 'z' = deflated, 'p' = plain. src/dtv/codec.py is the same codec in Python (tests).
+// keystream (so a glance at the link spoils nothing) -> base32 (RFC 4648, upper case, no padding). The first
+// character says which: 'Z' = deflated, 'P' = plain. Upper-case base32 fits the QR alphanumeric mode, so the
+// code is smaller than with base64 (qr.js). Links from round 2 ('z' / 'p' + base64url) still open.
+// src/dtv/codec.py is the same codec in Python (tests).
 
 function keystream(n) {
   const out = new Uint8Array(n);
@@ -145,17 +147,48 @@ function xorBytes(bytes) {
   return out;
 }
 
-function toB64url(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 function fromB64url(str) {
   const s = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i);
   return out;
+}
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function toB32(bytes) {
+  let out = '';
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    acc = (acc << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(acc >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    acc &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += B32[(acc << (5 - bits)) & 31];
+  return out;
+}
+
+function fromB32(str) {
+  const out = [];
+  let acc = 0;
+  let bits = 0;
+  for (const c of str) {
+    const v = B32.indexOf(c);
+    if (v < 0) throw new Error('bad-link');
+    acc = (acc << 5) | v;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((acc >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+    acc &= (1 << bits) - 1;
+  }
+  return new Uint8Array(out);
 }
 
 async function pipe(bytes, Stream) {
@@ -167,23 +200,23 @@ async function encodeCards(obj) {
   const raw = new TextEncoder().encode(JSON.stringify(obj));
   if (typeof CompressionStream === 'function') {
     try {
-      return 'z' + toB64url(xorBytes(await pipe(raw, CompressionStream)));
+      return 'Z' + toB32(xorBytes(await pipe(raw, CompressionStream)));
     } catch (e) {
       // fall through to the plain form
     }
   }
-  return 'p' + toB64url(xorBytes(raw));
+  return 'P' + toB32(xorBytes(raw));
 }
 
 async function decodeCards(frag) {
   const s = frag.replace(/^#/, '');
-  const body = xorBytes(fromB64url(s.slice(1)));
+  const kind = s[0];
+  if (!'zpZP'.includes(kind) || s.length < 2) throw new Error('bad-link');
+  const body = xorBytes(kind === 'Z' || kind === 'P' ? fromB32(s.slice(1)) : fromB64url(s.slice(1)));
   let raw = body;
-  if (s[0] === 'z') {
+  if (kind === 'z' || kind === 'Z') {
     if (typeof DecompressionStream !== 'function') throw new Error('no-inflate');
     raw = await pipe(body, DecompressionStream);
-  } else if (s[0] !== 'p') {
-    throw new Error('bad-link');
   }
   return JSON.parse(new TextDecoder().decode(raw));
 }
@@ -214,15 +247,17 @@ function show(hand) {
   document.documentElement.lang = vlang === 'pseudo' ? 'en' : vlang;
   document.title = vt('viewer.title');
   const idx = Math.max(0, Number(hand.p) - 1);
+  // the host's name for this player (optional, max 14 characters), else "Player 3"
+  const who = typeof hand.n === 'string' && hand.n.trim() ? hand.n.trim().slice(0, 14) : vt('ui.player_n', { n: hand.p });
   let hidden = false;
   const cover = h('section', { class: 'v-cover', 'data-role': 'cover', hidden: true },
     playerMark(idx, 'v-mark v-mark--big'),
-    h('p', { class: 'v-cover__who' }, vt('ui.player_n', { n: hand.p })),
+    h('p', { class: 'v-cover__who' }, who),
     h('button', { class: 'v-btn', type: 'button', 'data-action': 'show', onclick: () => toggle() }, vt('viewer.show')));
   const page = h('div', { class: 'v-page', 'data-role': 'cards' },
     h('header', { class: 'v-head' },
       playerMark(idx, 'v-mark'),
-      h('p', { class: 'v-who' }, vt('ui.player_n', { n: hand.p })),
+      h('p', { class: 'v-who' }, who),
       h('p', { class: 'v-tab' }, vt('ui.round', { n: hand.r }))),
     h('p', { class: 'v-note' }, vt('viewer.note')),
     h('ol', { class: 'v-cards' }, (hand.c || []).map(([head, body]) => h('li', { class: 'v-card' },
