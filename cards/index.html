@@ -58,11 +58,24 @@ p, h1, ol { margin: 0; }
   .v-cards { grid-template-columns: 1fr 1fr; align-items: start; }
 }
 
+/* round 7 (slop audit): a clear round header, envelope tabs pinned at the bottom, cards as paper documents */
+.v-page { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.v-round { margin-top: var(--s4); font-family: var(--serif); font-weight: 600; font-size: 30px; line-height: 1.15; padding-bottom: .15em; }
+.v-cards { gap: var(--s5); }
+.v-card { position: relative; padding: var(--s3) var(--s4) var(--s5); box-shadow: var(--shadow); border-top: 4px solid var(--ink); }
+.v-card__head { font-size: 14px; line-height: 1.3; margin: 0 0 var(--s3); padding-bottom: var(--s2); border-bottom: 1px solid var(--silver); }
+.v-card__body { font-size: 20px; }
+.v-bar { margin-top: auto; padding-top: var(--s4); display: grid; gap: var(--s3); }
+.v-tabs { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s1); }
+.v-tabs__tab { border: 1px solid var(--silver); border-bottom: 0; color: var(--silver); text-align: center; padding: var(--s2) var(--s1);
+  font-weight: 600; font-size: 15px; }
+.v-tabs__tab.is-on { background: var(--onion); color: var(--pine); border-color: var(--onion); }
+
 </style>
 </head>
 <body>
 <main id="viewer"></main>
-<script type="application/json" id="viewer-data">{"langs":{"en":{"ui.player_n":"Player {n}","ui.round":"Round {n}","viewer.bad":"This link is damaged. Ask the host to copy it again.","viewer.empty":"Scan the code on the host's laptop to see your cards.","viewer.hide":"Hide the cards","viewer.note":"Read your cards aloud if you like. Never pass the phone around.","viewer.old":"This phone's browser cannot open the cards. Ask the host for the printed cards, or try another phone.","viewer.show":"Show the cards","viewer.title":"Clue cards"},"pseudo":{"ui.player_n":"[Pláyér {n} ß]","ui.round":"[Röüñd {n} ß]","viewer.bad":"[Thış lıñk ış dámáğéd. Áşk thé höşt tö çöpy ıt áğáıñ. ßéñğşİ ẞéñğ şİß ]","viewer.empty":"[Şçáñ thé çödé öñ thé höşt'ş láptöp tö şéé yöür çárdş. ßéñğşİ ẞéñğ şİß ]","viewer.hide":"[Hıdé thé çárdş ßé]","viewer.note":"[Réád yöür çárdş álöüd ıf yöü lıké. Ñévér páşş thé phöñé áröüñd. ßéñğşİ ẞéñğ şİß éñğş]","viewer.old":"[Thış phöñé'ş bröwşér çáññöt öpéñ thé çárdş. Áşk thé höşt för thé prıñtéd çárdş, ör try áñöthér phöñé. ßéñğşİ ẞéñğ şİß éñğşİ ßéñğşİ ẞéñğ]","viewer.show":"[Şhöw thé çárdş ßé]","viewer.title":"[Çlüé çárdş ß]"}}}</script>
+<script type="application/json" id="viewer-data">{"langs":{"en":{"ui.player_n":"Player {n}","ui.round":"Round {n}","viewer.bad":"This link is damaged. Ask the host to copy it again.","viewer.empty":"Scan the code on the host's laptop to see your cards.","viewer.hide":"Hide the cards","viewer.note":"Read your cards aloud if you like. Never pass the phone around.","viewer.old":"This phone's browser cannot open the cards. Ask the host for the printed cards, or try another phone.","viewer.round_cards":"Your round {n} cards","viewer.rounds":"Rounds","viewer.show":"Show the cards","viewer.title":"Clue cards"},"pseudo":{"ui.player_n":"[Pláyér {n} ß]","ui.round":"[Röüñd {n} ß]","viewer.bad":"[Thış lıñk ış dámáğéd. Áşk thé höşt tö çöpy ıt áğáıñ. ßéñğşİ ẞéñğ şİß ]","viewer.empty":"[Şçáñ thé çödé öñ thé höşt'ş láptöp tö şéé yöür çárdş. ßéñğşİ ẞéñğ şİß ]","viewer.hide":"[Hıdé thé çárdş ßé]","viewer.note":"[Réád yöür çárdş álöüd ıf yöü lıké. Ñévér páşş thé phöñé áröüñd. ßéñğşİ ẞéñğ şİß éñğş]","viewer.old":"[Thış phöñé'ş bröwşér çáññöt öpéñ thé çárdş. Áşk thé höşt för thé prıñtéd çárdş, ör try áñöthér phöñé. ßéñğşİ ẞéñğ şİß éñğşİ ßéñğşİ ẞéñğ]","viewer.round_cards":"[Yöür röüñd {n} çárdş ßéñğ]","viewer.rounds":"[Röüñdş ß]","viewer.show":"[Şhöw thé çárdş ßé]","viewer.title":"[Çlüé çárdş ß]"}}}</script>
 <script type="module">
 // ---- dom.js
 // Tiny DOM builder. Text nodes only ever come from t(): this file holds no user-facing words.
@@ -254,16 +267,20 @@ function show(hand) {
     playerMark(idx, 'v-mark v-mark--big'),
     h('p', { class: 'v-cover__who' }, who),
     h('button', { class: 'v-btn', type: 'button', 'data-action': 'show', onclick: () => toggle() }, vt('viewer.show')));
+  // three envelope tabs: this link holds one round, so the other two are shown but cannot open
+  const tabs = h('ol', { class: 'v-tabs', 'aria-label': vt('viewer.rounds') }, [1, 2, 3].map((r) => h('li', {
+    class: 'v-tabs__tab' + (r === Number(hand.r) ? ' is-on' : ''), 'aria-current': r === Number(hand.r) ? 'true' : null },
+  vt('ui.round', { n: r }))));
   const page = h('div', { class: 'v-page', 'data-role': 'cards' },
     h('header', { class: 'v-head' },
       playerMark(idx, 'v-mark'),
-      h('p', { class: 'v-who' }, who),
-      h('p', { class: 'v-tab' }, vt('ui.round', { n: hand.r }))),
+      h('p', { class: 'v-who' }, who)),
+    h('h1', { class: 'v-round', 'data-role': 'round' }, vt('viewer.round_cards', { n: hand.r })),
     h('p', { class: 'v-note' }, vt('viewer.note')),
     h('ol', { class: 'v-cards' }, (hand.c || []).map(([head, body]) => h('li', { class: 'v-card' },
       h('p', { class: 'v-card__head' }, head),
       h('p', { class: 'v-card__body' }, body)))),
-    h('div', { class: 'v-bar' },
+    h('div', { class: 'v-bar' }, tabs,
       h('button', { class: 'v-btn', type: 'button', 'data-action': 'hide', onclick: () => toggle() }, vt('viewer.hide'))));
   function toggle() {
     hidden = !hidden;
