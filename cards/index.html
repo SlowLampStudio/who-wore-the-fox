@@ -70,6 +70,9 @@ p, h1, ol { margin: 0; }
 .v-tabs__tab { border: 1px solid var(--silver); border-bottom: 0; color: var(--silver); text-align: center; padding: var(--s2) var(--s1);
   font-weight: 600; font-size: 15px; }
 .v-tabs__tab.is-on { background: var(--onion); color: var(--pine); border-color: var(--onion); }
+/* round 8: a 14-character name shows whole: it wraps only at a space or hyphen, and shrinks a little on narrow phones */
+.v-who, .v-cover__who { overflow-wrap: normal; word-break: normal; text-wrap: balance; }
+.v-who { font-size: min(22px, 5vw); }
 
 </style>
 </head>
